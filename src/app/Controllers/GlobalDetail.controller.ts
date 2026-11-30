@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 
 import Order from "../Model/Order.model";
+import SellerOrder from "../Model/SellerOrder.model";
 
 // export const index = async (_req: Request, res: Response) => {
 //   try {
@@ -74,27 +75,40 @@ import Order from "../Model/Order.model";
 // GET GLOBAL ORDER DETAILS
 // =========================
 
-export const getGlobalOrderDetails = async (_req: Request, res: Response) => {
+export const getGlobalOrderDetails = async (req: Request, res: Response) => {
   try {
+    let orderFilter = {};
+
+    if (req?.user?.role !== "admin") {
+      const sellerOrders = await SellerOrder.distinct("order", {
+        seller: req?.user?.id,
+      });
+
+      orderFilter = {
+        _id: { $in: sellerOrders },
+      };
+    }
+
     const [paidOrders, returnedOrders, cancelledOrders] = await Promise.all([
       Order.countDocuments({
+        ...orderFilter,
         paymentStatus: "paid",
-        // sellerId: req.user.id,
       }),
 
       Order.countDocuments({
+        ...orderFilter,
         orderStatus: "returned",
       }),
 
       Order.countDocuments({
+        ...orderFilter,
         orderStatus: "cancelled",
       }),
     ]);
 
     return res.status(200).json({
       success: true,
-      message: "Global order details fetched successfully",
-
+      message: "Order details fetched successfully",
       paidOrders,
       returnedOrders,
       cancelledOrders,
@@ -104,7 +118,7 @@ export const getGlobalOrderDetails = async (_req: Request, res: Response) => {
 
     return res.status(500).json({
       success: false,
-      message: "Failed to fetch global order details",
+      message: "Failed to fetch order details",
     });
   }
 };
