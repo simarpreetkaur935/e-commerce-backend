@@ -1,8 +1,8 @@
 import { Request, Response } from "express";
 import mongoose from "mongoose";
+import Order, { IOrder } from "../Model/Order.model";
+import Payment, { IPayment } from "../Model/Payment.model";
 
-import Order from "../Model/Order.model";
-import Payment from "../Model/Payment.model";
 import Cart from "../Model/Cart.model";
 
 import calculateOrderPrice from "../../utils/calculateOrderPrice";
@@ -27,104 +27,50 @@ interface PopulatedProduct {
 
 type PaymentMethod = "stripe" | "cod";
 
-
-
-
-// =================================================
-// CREATE PAYMENT
-// =================================================
-
 export const createPayment = async (req: Request, res: Response) => {
   try {
-    const { orderId, paymentMethod } = req.body as {
-      orderId: string;
+    const { paymentMethod, order } = req.body as {
       paymentMethod: PaymentMethod;
+      order: IOrder;
     };
 
-      const userId = req.user?.id;
-
- 
-
-
-    // FIND ORDER
-
-    const order = await Order.findOne({
-      _id: orderId,
-      user: userId,
-    });
-
-    if (!order) {
-      return res.status(404).json({
-        success: false,
-        message: "Order not found",
-      });
-    }
-
-    // CHECK IF ALREADY PAID
-
-    if (order.paymentStatus === "paid") {
-      return res.status(400).json({
-        success: false,
-        message: "Order is already paid",
-      });
-    }
-
-    // CHECK IF ORDER IS CANCELLED
-
-    if (order.orderStatus === "cancelled") {
-      return res.status(400).json({
-        success: false,
-        message: "Cannot pay for a cancelled order",
-      });
-    }
-
-    // CHECK PAYMENT METHOD MATCHES ORDER
-
-    if (
-      (paymentMethod === "cod" && order.paymentMethod !== "cod") ||
-      (paymentMethod === "stripe" && order.paymentMethod === "cod")
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "Payment method does not match the order",
-      });
-    }
+    const userId = req.user?.id;
 
     // GET ORDER AMOUNT
-
     const amount = order.totalAmount;
-
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid order amount",
-      });
-    }
 
     // =================================================
     // CASH ON DELIVERY
     // =================================================
 
     if (paymentMethod === "cod") {
-      // CHECK EXISTING COD PAYMENT
+      // CREATE OR UPDATE COD PAYMENT USING UPSERT
 
-      let payment = await Payment.findOne({
-        order: order._id,
-        user: userId,
-        paymentMethod: "cod",
-      });
-
-      // CREATE PAYMENT ONLY IF IT DOES NOT EXIST
-
-      if (!payment) {
-        payment = await Payment.create({
+      const payment = await Payment.findOneAndUpdate(
+        {
           order: order._id,
           user: userId,
-          amount,
           paymentMethod: "cod",
-          paymentStatus: "pending",
-        });
-      }
+        },
+        {
+          $set: {
+            amount,
+            paymentStatus: "pending",
+          },
+          $setOnInsert: {
+            order: order._id,
+            user: userId,
+            paymentMethod: "cod",
+          },
+        },
+        {
+          new: true,
+          upsert: true,
+          runValidators: true,
+        },
+      );
+
+      // UPDATE ORDER
 
       order.paymentMethod = "cod";
       order.paymentStatus = "pending";
@@ -215,8 +161,6 @@ export const createPayment = async (req: Request, res: Response) => {
 
     // UPDATE ORDER
 
-    // Order model uses credit_card for Stripe payments.
-
     order.paymentMethod = "credit_card";
     order.paymentStatus = "pending";
 
@@ -247,52 +191,22 @@ export const createPayment = async (req: Request, res: Response) => {
 
 export const verifyPayment = async (req: Request, res: Response) => {
   try {
-    const { paymentIntentId } = req.body as {
+    const { paymentIntentId, payment } = req.body as {
       paymentIntentId: string;
+      payment: IPayment;
     };
 
-      const userId = req.user?.id;
+    const userId = req.user?.id;
 
-    if (!userId) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
-      });
-    }
+    // // CHECK IF ALREADY PAID
 
-    // VALIDATE PAYMENT INTENT ID
-
-    if (!paymentIntentId || typeof paymentIntentId !== "string") {
-      return res.status(400).json({
-        success: false,
-        message: "PaymentIntent ID is required",
-      });
-    }
-
-    // FIND PAYMENT
-
-    const payment = await Payment.findOne({
-      stripePaymentIntentId: paymentIntentId,
-      user: userId,
-      paymentMethod: "stripe",
-    });
-
-    if (!payment) {
-      return res.status(404).json({
-        success: false,
-        message: "Payment not found",
-      });
-    }
-
-    // CHECK IF ALREADY PAID
-
-    if (payment.paymentStatus === "paid") {
-      return res.status(200).json({
-        success: true,
-        message: "Payment already verified",
-        payment,
-      });
-    }
+    // if (alreadyPaid) {
+    //   return res.status(200).json({
+    //     success: true,
+    //     message: "Payment already verified",
+    //     payment,
+    //   });
+    // }
 
     // RETRIEVE PAYMENT INTENT FROM STRIPE
 
@@ -329,40 +243,25 @@ export const verifyPayment = async (req: Request, res: Response) => {
       });
     }
 
-    // FIND ORDER
-
-    const order = await Order.findOne({
-      _id: payment.order,
-      user: userId,
-    });
-
-    if (!order) {
-      return res.status(404).json({
-        success: false,
-        message: "Order not found",
-      });
-    }
-
-    // CHECK ORDER PAYMENT STATUS
-
-    if (order.paymentStatus === "paid") {
-      return res.status(400).json({
-        success: false,
-        message: "Order has already been paid",
-      });
-    }
     // UPDATE PAYMENT
 
     payment.paymentStatus = "paid";
-
     await payment.save();
 
-    // UPDATE ORDER
+    // UPDATE ORDER PAYMENT STATUS
 
-    order.paymentStatus = "paid";
-    order.orderStatus = "confirmed";
-
-    await order.save();
+    await Order.findByIdAndUpdate(
+      payment.order,
+      {
+        $set: {
+          paymentStatus: "paid",
+          orderStatus: "confirmed",
+        },
+      },
+      {
+        runValidators: true,
+      },
+    );
 
     // CLEAR CART ONLY AFTER SUCCESSFUL PAYMENT VERIFICATION
 
@@ -376,7 +275,6 @@ export const verifyPayment = async (req: Request, res: Response) => {
       success: true,
       message: "Payment verified successfully",
       payment,
-      order,
     });
   } catch (error) {
     console.error("Verify Payment Error:", error);
@@ -391,30 +289,17 @@ export const verifyPayment = async (req: Request, res: Response) => {
 // =================================================
 // GET PAYMENT SUMMARY
 // =================================================
+// =================================================
+// GET PAYMENT SUMMARY
+// =================================================
 
 export const getPaymentSummary = async (req: Request, res: Response) => {
   try {
     const userId = req.user?.id;
 
-    if (!userId) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
-      });
-    }
-
-    // GET PAYMENT METHOD
-
     const { paymentMethod } = req.body as {
       paymentMethod: PaymentMethod;
     };
-
-    if (!["stripe", "cod"].includes(paymentMethod)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid payment method. I am here!",
-      });
-    }
 
     // GET USER CART AND POPULATE PRODUCT
 
@@ -449,6 +334,8 @@ export const getPaymentSummary = async (req: Request, res: Response) => {
     // CALCULATE PRICE
 
     const priceDetails = calculateOrderPrice(formattedCartItems, paymentMethod);
+
+    // SUCCESS RESPONSE
 
     return res.status(200).json({
       success: true,

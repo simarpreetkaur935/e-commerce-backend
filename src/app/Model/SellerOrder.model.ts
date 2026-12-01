@@ -1,8 +1,8 @@
-
 import mongoose, { Document, Schema } from "mongoose";
 
 export interface ISellerOrder extends Document {
   seller: mongoose.Types.ObjectId;
+  product: mongoose.Types.ObjectId;
   order: mongoose.Types.ObjectId;
 }
 
@@ -11,6 +11,12 @@ const sellerOrderSchema = new Schema<ISellerOrder>(
     seller: {
       type: Schema.Types.ObjectId,
       ref: "User",
+      required: true,
+    },
+
+    product: {
+      type: Schema.Types.ObjectId,
+      ref: "Product",
       required: true,
     },
 
@@ -25,11 +31,8 @@ const sellerOrderSchema = new Schema<ISellerOrder>(
   },
 );
 
-// Prevent duplicate seller-order mappings
-sellerOrderSchema.index(
-  { seller: 1, order: 1 },
-  { unique: true },
-);
+// Prevent duplicate seller-product-order mappings
+sellerOrderSchema.index({ seller: 1, product: 1, order: 1 }, { unique: true });
 
 const SellerOrder = mongoose.model<ISellerOrder>(
   "SellerOrder",

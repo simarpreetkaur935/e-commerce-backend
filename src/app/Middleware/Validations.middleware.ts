@@ -7,14 +7,14 @@ import Wishlist from "../Model/wishlist.model";
 import Cart from "../Model/Cart.model";
 import Subscription from "../Model/Subscription.model";
 import Review from "../Model/Review.model";
+import Order from "../Model/Order.model";
+import Payment from "../Model/Payment.model";
 
 // ? ********************************************* Registers *********************************************
 
 //register validation
 export const registerValidations = [
-  body("name")
-    .notEmpty()
-    .withMessage("Name is required!"),
+  body("name").notEmpty().withMessage("Name is required!"),
 
   body("email")
     .notEmpty()
@@ -71,7 +71,6 @@ export const registerValidations = [
     .withMessage("Registration role must be customer or seller"),
 ];
 
-
 //login
 // Login validations
 
@@ -101,7 +100,11 @@ export const loginValidations = [
                         from: "permissionroles",
                         let: { roleId: "$_id" },
                         pipeline: [
-                          { $match: { $expr: { $eq: ["$role_id", "$$roleId"] } } },
+                          {
+                            $match: {
+                              $expr: { $eq: ["$role_id", "$$roleId"] },
+                            },
+                          },
                           {
                             $lookup: {
                               from: "permissions",
@@ -1110,38 +1113,7 @@ export const verifyOtpValidations = [
     .isNumeric()
     .withMessage("OTP must contain only numbers"),
 ];
-//payment
 
-// =========================
-// CREATE PAYMENT VALIDATION
-// =========================
-
-export const createPaymentValidations = [
-  body("orderId")
-    .notEmpty()
-    .withMessage("Order ID is required")
-    .isMongoId()
-    .withMessage("Invalid order ID"),
-
-  body("paymentMethod")
-    .notEmpty()
-    .withMessage("Payment method is required")
-    .isIn(["stripe", "cod", "credit_card", "debit_card", "net_banking", "upi"])
-    .withMessage("Invalid payment method"),
-];
-
-// =========================
-// VERIFY PAYMENT VALIDATION
-// =========================
-
-export const verifyPaymentValidations = [
-  body("paymentIntentId")
-    .notEmpty()
-    .withMessage("PaymentIntent ID is required")
-    .isString()
-    .withMessage("PaymentIntent ID must be a string")
-    .trim(),
-];
 //order validation
 
 // =========================
@@ -1293,4 +1265,117 @@ export const reviewIdValidations = [
     .bail()
     .isMongoId()
     .withMessage("Invalid review ID"),
+];
+//create payment validation
+
+export const createPaymentValidations = [
+  body("orderId")
+    .notEmpty()
+    .withMessage("Order ID is required")
+    .bail()
+    .isMongoId()
+    .withMessage("Invalid order ID")
+    .bail()
+    .custom(async (orderId, { req }) => {
+      const order = await Order.findOne({
+        _id: orderId,
+        user: req.user?.id,
+      });
+
+      if (!order) {
+        throw new Error("Order not found");
+      }
+
+      // CHECK ORDER STATUS
+      if (order.paymentStatus === "paid" || order.orderStatus === "cancelled") {
+        throw new Error(
+          `Payment not allowed. Order is ${
+            order.paymentStatus === "paid"
+              ? " Order is already paid"
+              : order.orderStatus
+          }`,
+        );
+      }
+
+      // CHECK PAYMENT METHOD
+      const { paymentMethod } = req.body;
+
+      if (
+        (paymentMethod === "cod" && order.paymentMethod !== "cod") ||
+        (paymentMethod === "stripe" && order.paymentMethod === "cod")
+      ) {
+        throw new Error("Payment method does not match the order");
+      }
+
+      // CHECK ORDER AMOUNT
+      if (!Number.isFinite(order.totalAmount) || order.totalAmount <= 0) {
+        throw new Error("Invalid order amount");
+      }
+
+      req.body.order = order;
+      return true;
+    }),
+
+  body("paymentMethod")
+    .notEmpty()
+    .withMessage("Payment method is required")
+    .bail()
+    .isIn(["stripe", "cod"])
+    .withMessage("Invalid payment method"),
+];
+
+//verify
+// =================================================
+// VERIFY PAYMENT VALIDATIONS
+// =================================================
+
+export const verifyPaymentValidations = [
+  body("paymentIntentId")
+    .notEmpty()
+    .withMessage("PaymentIntent ID is required")
+    .bail()
+    .isString()
+    .withMessage("PaymentIntent ID must be a string")
+    .bail()
+    .matches(/^pi_[a-zA-Z0-9]+$/)
+    .withMessage("Invalid PaymentIntent ID")
+    .bail()
+    .custom(async (paymentIntentId, { req }) => {
+      const payment = await Payment.findOne({
+        stripePaymentIntentId: paymentIntentId,
+        user: req.user?.id,
+        paymentMethod: "stripe",
+      });
+
+      if (!payment) {
+        throw new Error("Payment not found");
+      }
+
+      req.body.payment = payment;
+
+      // CHECK IF ALREADY PAID
+      const alreadyPaid = payment.paymentStatus === "paid";
+
+      if (!alreadyPaid) {
+        throw new Error("Already paid.");
+      }
+
+      return true;
+    }),
+];
+//get summary validation
+// =================================================
+// GET PAYMENT SUMMARY VALIDATIONS
+// =================================================
+
+export const getPaymentSummaryValidations = [
+  body("paymentMethod")
+    .notEmpty()
+    .withMessage("Payment method is required")
+    .bail()
+    .isString()
+    .withMessage("Payment method must be a string")
+    .bail()
+    .isIn(["stripe", "cod"])
+    .withMessage("Invalid payment method"),
 ];
