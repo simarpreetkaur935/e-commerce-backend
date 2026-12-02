@@ -1,9 +1,19 @@
 import mongoose, { Document, Schema } from "mongoose";
 
+export type SellerOrderStatus =
+  | "PENDING"
+  | "CONFIRMED"
+  | "PROCESSING"
+  | "SHIPPED"
+  | "DELIVERED"
+  | "CANCELLED"
+  | "RETURNED";
+
 export interface ISellerOrder extends Document {
   seller: mongoose.Types.ObjectId;
   product: mongoose.Types.ObjectId;
   order: mongoose.Types.ObjectId;
+  status: SellerOrderStatus;
 }
 
 const sellerOrderSchema = new Schema<ISellerOrder>(
@@ -23,6 +33,21 @@ const sellerOrderSchema = new Schema<ISellerOrder>(
     order: {
       type: Schema.Types.ObjectId,
       ref: "Order",
+      required: true,
+    },
+
+    status: {
+      type: String,
+      enum: [
+        "PENDING",
+        "CONFIRMED",
+        "PROCESSING",
+        "SHIPPED",
+        "DELIVERED",
+        "CANCELLED",
+        "RETURNED",
+      ],
+      default: "PENDING",
       required: true,
     },
   },

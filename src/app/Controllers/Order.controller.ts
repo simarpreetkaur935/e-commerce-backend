@@ -6,7 +6,8 @@ import Order from "../Model/Order.model";
 import Product from "../Model/Product.model";
 import calculateOrderPrice from "../../utils/calculateOrderPrice";
 import Address from "../Model/Address.model";
-import { error } from "console";
+import createSellerOrders from "../../services/order/createSellerOrders";
+import SellerOrder from "../Model/Order.model";
 
 // =========================
 // HELPER: CREATE ERROR
@@ -159,12 +160,16 @@ export const createOrder = async (req: Request, res: Response) => {
       );
 
       createdOrder = orders[0];
+      // CREATE SELLER ORDERS ONLY FOR CONFIRMED ORDERS
+      if (createdOrder.orderStatus === "confirmed") {
+        await createSellerOrders(createdOrder._id, session);
+      }
 
       // CLEAR CART
       // CLEAR CART ONLY FOR COD
-if (paymentMethod === "cod") {
-  await Cart.deleteMany({ user: userId }).session(session);
-}
+      if (paymentMethod === "cod") {
+        await Cart.deleteMany({ user: userId }).session(session);
+      }
     });
 
     return res.status(201).json({
@@ -344,7 +349,12 @@ export const cancelOrder = async (req: Request, res: Response) => {
         }
       }
     });
-
+    //cancel
+    await SellerOrder.updateMany(
+      { order: cancelledOrder._id },
+      { $set: { status: "CANCELLED" } },
+      { session },
+    );
     return res.status(200).json({
       success: true,
       message: "Order cancelled and stock restored successfully",
@@ -440,6 +450,12 @@ export const returnOrder = async (req: Request, res: Response) => {
         }
       }
     });
+    //seller order return
+    await SellerOrder.updateMany(
+      { order: returnedOrder._id },
+      { $set: { status: "RETURNED" } },
+      { session },
+    );
 
     return res.status(200).json({
       success: true,

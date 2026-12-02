@@ -3,9 +3,11 @@ import dotenv from "dotenv";
 
 import Category from "../app/Model/Category.model";
 import Product from "../app/Model/Product.model";
+import ProductSeller from "../app/Model/ProductSeller.model";
 
 import { categorySeed } from "./categorySeed";
 import { generateProducts } from "./productSeed";
+import { seedSellers } from "./sellerSeed";
 
 dotenv.config();
 
@@ -23,6 +25,7 @@ const seedDatabase = async () => {
     // CLEAR EXISTING DATA
     // =========================
 
+    await ProductSeller.deleteMany({});
     await Product.deleteMany({});
     await Category.deleteMany({});
 
@@ -122,6 +125,8 @@ const seedDatabase = async () => {
       );
     }
 
+    const sellerSeedResult = await seedSellers();
+
     // =========================
     // SUCCESS
     // =========================
@@ -130,6 +135,8 @@ const seedDatabase = async () => {
     console.log("Database seeded successfully");
     console.log(`Categories: ${allCategories.length}`);
     console.log(`Products: ${products.length}`);
+    console.log(`Sellers: ${sellerSeedResult.sellers}`);
+    console.log(`Product seller mappings: ${sellerSeedResult.mappings}`);
     console.log("=================================");
 
     await mongoose.disconnect();
