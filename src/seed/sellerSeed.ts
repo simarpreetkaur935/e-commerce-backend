@@ -1,5 +1,4 @@
 import { faker } from "@faker-js/faker";
-import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 
 import Product from "../app/Model/Product.model";
@@ -9,7 +8,8 @@ import User from "../app/Model/User.model";
 import UserRole from "../app/Model/UserRole.model";
 
 const SELLER_COUNT = 20;
-const DEFAULT_PASSWORD = "Seller123!";
+const DEFAULT_SELLER_PASSWORD_HASH =
+  "$2b$10$2vSsjZKkFDo1vs1V0.wYtOzkyo6MUwFrrAUS4SX.2qr.u85qVbN/e";
 
 export const seedSellers = async () => {
   const sellerRole = await Role.findOneAndUpdate(
@@ -25,22 +25,17 @@ export const seedSellers = async () => {
     { upsert: true, new: true, setDefaultsOnInsert: true },
   );
 
-  const password = await bcrypt.hash(
-    process.env.SEED_DEFAULT_PASSWORD || DEFAULT_PASSWORD,
-    10,
-  );
-
   const sellers = await Promise.all(
     Array.from({ length: SELLER_COUNT }, async (_, index) => {
       const number = String(index + 1).padStart(3, "0");
       return User.findOneAndUpdate(
         { email: `seed-seller-${number}@example.com` },
         {
+          $set: { password: DEFAULT_SELLER_PASSWORD_HASH },
           $setOnInsert: {
             name: faker.person.fullName(),
             email: `seed-seller-${number}@example.com`,
             phone: `+919999100${String(index + 1).padStart(3, "0")}`,
-            password,
             isVerified: true,
           },
         },

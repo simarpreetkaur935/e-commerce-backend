@@ -7,7 +7,7 @@ import Product from "../Model/Product.model";
 import calculateOrderPrice from "../../utils/calculateOrderPrice";
 import Address from "../Model/Address.model";
 import createSellerOrders from "../../services/order/createSellerOrders";
-import SellerOrder from "../Model/Order.model";
+import SellerOrder from "../Model/SellerOrder.model";
 
 // =========================
 // HELPER: CREATE ERROR
@@ -258,9 +258,14 @@ export const getOrderById = async (req: Request, res: Response) => {
       });
     }
 
+    const sellerOrders = await SellerOrder.find({ order: order._id })
+      .populate("product", "name images")
+      .select("product status");
+
     return res.status(200).json({
       success: true,
       order,
+      sellerOrders,
     });
   } catch (error) {
     console.error("Get Order Error:", error);

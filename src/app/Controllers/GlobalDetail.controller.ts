@@ -80,14 +80,16 @@ export const getGlobalOrderDetails = async (req: Request, res: Response) => {
     let orderFilter = {};
 
     if (req?.user?.role !== "admin") {
-      const sellerOrders = await SellerOrder.distinct("order", {
+      const sellerOrders = await SellerOrder.find({
         seller: req?.user?.id,
       });
 
       orderFilter = {
-        _id: { $in: sellerOrders },
+        _id: { $in: sellerOrders.map((sellerOrder) => sellerOrder.order) },
       };
     }
+    // console.log("Seller Orders:", sellerOrders);
+    console.log("Order Filter:", orderFilter);
 
     const [paidOrders, returnedOrders, cancelledOrders] = await Promise.all([
       Order.countDocuments({

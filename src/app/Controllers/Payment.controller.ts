@@ -4,6 +4,7 @@ import Order, { IOrder } from "../Model/Order.model";
 import Payment, { IPayment } from "../Model/Payment.model";
 
 import Cart from "../Model/Cart.model";
+import createSellerOrders from "../../services/order/createSellerOrders";
 
 import calculateOrderPrice from "../../utils/calculateOrderPrice";
 
@@ -190,6 +191,8 @@ export const createPayment = async (req: Request, res: Response) => {
 // =================================================
 
 export const verifyPayment = async (req: Request, res: Response) => {
+  const session = await mongoose.startSession();
+
   try {
     const { paymentIntentId, payment } = req.body as {
       paymentIntentId: string;
@@ -243,30 +246,33 @@ export const verifyPayment = async (req: Request, res: Response) => {
       });
     }
 
-    // UPDATE PAYMENT
+    await session.withTransaction(async () => {
+      payment.paymentStatus = "paid";
+      await payment.save({ session });
 
-    payment.paymentStatus = "paid";
-    await payment.save();
-
-    // UPDATE ORDER PAYMENT STATUS
-
-    await Order.findByIdAndUpdate(
-      payment.order,
-      {
-        $set: {
-          paymentStatus: "paid",
-          orderStatus: "confirmed",
+      const confirmedOrder = await Order.findByIdAndUpdate(
+        payment.order,
+        {
+          $set: {
+            paymentStatus: "paid",
+            orderStatus: "confirmed",
+          },
         },
-      },
-      {
-        runValidators: true,
-      },
-    );
+        {
+          new: true,
+          runValidators: true,
+          session,
+        },
+      );
 
-    // CLEAR CART ONLY AFTER SUCCESSFUL PAYMENT VERIFICATION
+      if (!confirmedOrder) {
+        throw new Error("Order not found during payment verification");
+      }
 
-    await Cart.deleteMany({
-      user: userId,
+      await createSellerOrders(confirmedOrder._id, session);
+
+      // CLEAR CART ONLY AFTER SUCCESSFUL PAYMENT VERIFICATION
+      await Cart.deleteMany({ user: userId }).session(session);
     });
 
     // SUCCESS RESPONSE
@@ -283,6 +289,8 @@ export const verifyPayment = async (req: Request, res: Response) => {
       success: false,
       message: "Unable to verify payment",
     });
+  } finally {
+    await session.endSession();
   }
 };
 

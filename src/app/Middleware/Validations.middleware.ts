@@ -1353,13 +1353,6 @@ export const verifyPaymentValidations = [
 
       req.body.payment = payment;
 
-      // CHECK IF ALREADY PAID
-      const alreadyPaid = payment.paymentStatus === "paid";
-
-      if (!alreadyPaid) {
-        throw new Error("Already paid.");
-      }
-
       return true;
     }),
 ];

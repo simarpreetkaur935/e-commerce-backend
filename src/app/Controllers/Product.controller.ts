@@ -291,31 +291,7 @@ if (cursorId && cursorPrice !== undefined) {
     //   .limit(limit + 1)
     //   .exec();
 
-    const isOffer = true
-    const minDiscountPercentage = isOffer ? 20 : 30;
-
-    const fetchedProducts = await Product.find({
-      ...finalQuery,
-      // isOnSale: true,
-      price: { $gt: 0 },
-      discountPrice: { $ne: null },
-      $expr: {
-        $gte: [
-          {
-            $multiply: [
-              {
-                $divide: [
-                  { $subtract: ["$price", "$discountPrice"] },
-                  "$price",
-                ],
-              },
-              100,
-            ],
-          },
-          minDiscountPercentage,
-        ],
-      },
-    })
+    const fetchedProducts = await Product.find(finalQuery)
       .populate("category", "name")
       .sort(sortOptions)
       .limit(limit + 1)

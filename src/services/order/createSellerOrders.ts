@@ -10,7 +10,9 @@ const createSellerOrders = async (
 ) => {
   // 1. Get product IDs directly from Order collection
 
-  const orderProducts = await Order.aggregate([
+  const orderProducts = await Order.aggregate<{
+    _id: mongoose.Types.ObjectId;
+  }>([
     {
       $match: {
         _id: orderId,
@@ -32,10 +34,14 @@ const createSellerOrders = async (
 
   // 3. Find sellers from ProductSeller collection
 
-  const productSellers = await ProductSeller.aggregate([
+  const productSellers = await ProductSeller.aggregate<{
+    product: mongoose.Types.ObjectId;
+    seller: mongoose.Types.ObjectId;
+  }>([
     {
       $match: {
         product: { $in: productIds },
+        seller: { $type: "objectId" },
       },
     },
     {
@@ -64,6 +70,12 @@ const createSellerOrders = async (
   const operations = productIds.map((productId) => {
     const sellerId = sellerMap.get(productId.toString());
 
+    if (!sellerId) {
+      throw new Error(
+        `Seller mapping not found for product ${productId.toString()}`,
+      );
+    }
+
     return {
       updateOne: {
         filter: {
@@ -76,7 +88,7 @@ const createSellerOrders = async (
             order: orderId,
             product: productId,
             seller: sellerId,
-            status: "PENDING",
+            status: "PENDING" as const,
           },
         },
         upsert: true,
