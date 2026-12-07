@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import mongoose from "mongoose";
 
 import Order from "../Model/Order.model";
 import SellerOrder from "../Model/SellerOrder.model";
@@ -91,26 +92,27 @@ export const getGlobalOrderDetails = async (req: Request, res: Response) => {
     // console.log("Seller Orders:", sellerOrders);
     console.log("Order Filter:", orderFilter);
 
-    const [paidOrders, returnedOrders, cancelledOrders] = await Promise.all([
-      Order.countDocuments({
-        ...orderFilter,
-        paymentStatus: "paid",
-      }),
-
-      Order.countDocuments({
-        ...orderFilter,
-        orderStatus: "returned",
-      }),
-
-      Order.countDocuments({
-        ...orderFilter,
-        orderStatus: "cancelled",
-      }),
-    ]);
+    const [totalOrders, paidOrders, returnedOrders, cancelledOrders] =
+      await Promise.all([
+        Order.countDocuments(orderFilter),
+        Order.countDocuments({
+          ...orderFilter,
+          paymentStatus: "paid",
+        }),
+        Order.countDocuments({
+          ...orderFilter,
+          orderStatus: "returned",
+        }),
+        Order.countDocuments({
+          ...orderFilter,
+          orderStatus: "cancelled",
+        }),
+      ]);
 
     return res.status(200).json({
       success: true,
       message: "Order details fetched successfully",
+      totalOrders,
       paidOrders,
       returnedOrders,
       cancelledOrders,
@@ -121,6 +123,73 @@ export const getGlobalOrderDetails = async (req: Request, res: Response) => {
     return res.status(500).json({
       success: false,
       message: "Failed to fetch order details",
+    });
+  }
+};
+
+// =========================
+// GET CURRENT MONTH TOTAL SALES
+// =========================
+
+export const getTotalSales = async (req: Request, res: Response) => {
+  try {
+    const sellerId = new mongoose.Types.ObjectId(req.user!.id);
+    const now = new Date();
+    const monthStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
+    );
+    const nextMonthStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
+    );
+
+    const [sales] = await SellerOrder.aggregate<{ totalSales: number }>([
+      {
+        $match: {
+          seller: sellerId,
+          status: { $nin: ["CANCELLED", "RETURNED"] },
+        },
+      },
+      {
+        $lookup: {
+          from: Order.collection.name,
+          localField: "order",
+          foreignField: "_id",
+          as: "order",
+        },
+      },
+      { $unwind: "$order" },
+      {
+        $match: {
+          "order.paymentStatus": "paid",
+          "order.createdAt": { $gte: monthStart, $lt: nextMonthStart },
+        },
+      },
+      { $unwind: "$order.items" },
+      {
+        $match: {
+          $expr: { $eq: ["$product", "$order.items.product"] },
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          totalSales: { $sum: "$order.items.total" },
+        },
+      },
+      { $project: { _id: 0, totalSales: 1 } },
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      message: "Total sales fetched successfully",
+      totalSales: sales?.totalSales ?? 0,
+    });
+  } catch (error) {
+    console.error("Get total sales error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch total sales",
     });
   }
 };

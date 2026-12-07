@@ -2,6 +2,7 @@ import { Router } from "express";
 
 import {
   getGlobalOrderDetails,
+  getTotalSales,
 } from "../app/Controllers/GlobalDetail.controller";
 
 
@@ -15,5 +16,6 @@ const router = Router();
 // =========================
 
 router.get("/orders", protect, getGlobalOrderDetails);
+router.get("/total-sales", protect, getTotalSales);
 
 export default router;
