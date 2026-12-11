@@ -29,6 +29,7 @@ export interface IUser extends Document {
   resetPasswordOtpExpires?: Date;
 
   isVerified: boolean;
+  isActive: boolean;
 }
 
 const userSchema = new Schema<IUser>(
@@ -131,6 +132,11 @@ const userSchema = new Schema<IUser>(
     isVerified: {
       type: Boolean,
       default: false,
+    },
+
+    isActive: {
+      type: Boolean,
+      default: true,
     },
   },
   {
