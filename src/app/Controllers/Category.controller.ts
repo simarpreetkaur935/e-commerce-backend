@@ -1,12 +1,11 @@
 import { Request, Response } from "express";
 import Category from "../Model/Category.model";
 
-
 // =========================
 // CREATE CATEGORY
 // =========================
 
-export const createCategory = async (req: Request,res: Response) => {
+export const createCategory = async (req: Request, res: Response) => {
   const { name, description, image, parentCategory } = req.body;
 
   try {
@@ -32,12 +31,11 @@ export const createCategory = async (req: Request,res: Response) => {
   }
 };
 
-
 // =========================
 // GET ALL CATEGORIES
 // =========================
 
-export const getAllCategories = async (_req: Request,res: Response) => {
+export const getAllCategories = async (_req: Request, res: Response) => {
   try {
     const categories = await Category.find()
       .populate("parentCategory", "name")
@@ -58,25 +56,24 @@ export const getAllCategories = async (_req: Request,res: Response) => {
   }
 };
 
-
-
 // =========================
 // GET CATEGORY BY ID
 // =========================
 
-export const getCategoryById = async (req: Request,res: Response) => {
+export const getCategoryById = async (req: Request, res: Response) => {
   const { id } = req.params;
 
   try {
-    const category = await Category.findById(id)
-      .populate("parentCategory", "name");
+    const category = await Category.findById(id).populate(
+      "parentCategory",
+      "name",
+    );
 
     if (!category) {
       return res.status(404).json({
         success: false,
         message: "Category not found",
       });
-
     }
 
     res.status(200).json({
@@ -93,18 +90,10 @@ export const getCategoryById = async (req: Request,res: Response) => {
   }
 };
 
-
-
-export const updateCategory = async ( req: Request,res: Response) => {
+export const updateCategory = async (req: Request, res: Response) => {
   const { id } = req.params;
 
-  const {
-    name,
-    description,
-    image,
-    parentCategory,
-    isActive,
-  } = req.body;
+  const { name, description, image, parentCategory, isActive } = req.body;
 
   try {
     const updatedCategory = await Category.findOneAndUpdate(
@@ -119,7 +108,7 @@ export const updateCategory = async ( req: Request,res: Response) => {
       {
         new: true,
         runValidators: true,
-      }
+      },
     );
 
     if (!updatedCategory) {
@@ -148,10 +137,7 @@ export const updateCategory = async ( req: Request,res: Response) => {
 // DELETE CATEGORY
 // =========================
 
-export const deleteCategory = async (
-  req: Request,
-  res: Response
-) => {
+export const deleteCategory = async (req: Request, res: Response) => {
   const { id } = req.params;
 
   try {
@@ -198,4 +184,3 @@ export const deleteCategory = async (
     });
   }
 };
-

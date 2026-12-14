@@ -10,6 +10,8 @@ import Review from "../Model/Review.model";
 import Order from "../Model/Order.model";
 import Payment from "../Model/Payment.model";
 
+import Role from "../Model/Role.model";
+
 // ? ********************************************* Registers *********************************************
 
 //register validation
@@ -70,6 +72,87 @@ export const registerValidations = [
     .isIn(["customer", "seller"])
     .withMessage("Registration role must be customer or seller"),
 ];
+
+export const createUserValidations = [
+  // Name validation
+  body("name")
+    .trim()
+    .notEmpty()
+    .withMessage("Name is required")
+    .bail()
+    .isLength({ max: 100 })
+    .withMessage("Name cannot exceed 100 characters"),
+
+  // Email validation
+  body("email")
+    .trim()
+    .notEmpty()
+    .withMessage("Email is required")
+    .bail()
+    .isEmail()
+    .withMessage("Enter a valid email")
+    .bail()
+    .normalizeEmail()
+    .custom(async (value) => {
+      const existingUser = await User.findOne({ email: value });
+
+      if (existingUser) {
+        throw new Error("Email already registered");
+      }
+
+      return true;
+    }),
+
+  // Phone validation
+  body("phone")
+    .trim()
+    .notEmpty()
+    .withMessage("Phone number is required")
+    .bail()
+    .isMobilePhone("any")
+    .withMessage("Enter a valid phone number")
+    .bail()
+    .custom(async (value) => {
+      const existingUser = await User.findOne({ phone: value });
+
+      if (existingUser) {
+        throw new Error("Phone number already registered");
+      }
+
+      return true;
+    }),
+
+  // Role validation
+  body("role")
+    .trim()
+    .notEmpty()
+    .withMessage("Role is required")
+    .bail()
+    .matches(/^[a-z][a-z0-9_]*$/)
+    .withMessage("Invalid role format")
+    .bail()
+    .custom(async (value) => {
+      const selectedRole = await Role.findOne({
+        slug: value,
+        isActive: true,
+      });
+
+      if (!selectedRole) {
+        throw new Error("Role not found or inactive");
+      }
+
+      return true;
+    }),
+];
+
+// body("role")
+//   .trim()
+//   .isIn(["analyst", "auditor", "order_manager", "product_manager"])
+//   .withMessage("Role must be analyst, auditor, order_manager, or product_manager"),
+
+// =========================
+// UPDATE TEAM USER VALIDATION
+// =========================
 
 //login
 // Login validations
@@ -235,18 +318,32 @@ export const resetPasswordValidations = [
 //user controller
 ////update validations
 
-export const updateProfileValidations = [
-  body("name").optional().trim().notEmpty().withMessage("Name cannot be empty"),
+export const updateUserValidations = [
+  // 1. Validate user ID (for team member updates)
+  param("id").optional().isMongoId().withMessage("Invalid user ID"),
 
+  // 2. Name validation
+  body("name")
+    .optional()
+    .trim()
+    .notEmpty()
+    .withMessage("Name cannot be empty")
+    .bail()
+    .isLength({ max: 100 })
+    .withMessage("Name cannot exceed 100 characters"),
+
+  // 3. Phone validation
   body("phone")
     .optional()
     .trim()
     .notEmpty()
     .withMessage("Phone number cannot be empty")
+    .bail()
     .isMobilePhone("any")
     .withMessage("Enter a valid phone number")
+    .bail()
     .custom(async (value, { req }) => {
-      const userId = (req as any).userId;
+      const userId = req.params!.id || req.user!.id;
 
       const existingPhone = await User.findOne({
         phone: value,
@@ -254,23 +351,49 @@ export const updateProfileValidations = [
       });
 
       if (existingPhone) {
-        return Promise.reject("Phone number already registered");
+        throw new Error("Phone number already registered");
       }
 
       return true;
     }),
 
+  // 4. Avatar validation
   body("avatar")
     .optional()
     .trim()
     .isURL()
     .withMessage("Avatar must be a valid URL"),
 
+  // 5. Address validation
   body("address")
+    .optional()
+    .isObject()
+    .withMessage("Address must be an object"),
+
+  // 6. Role validation
+  body("role")
     .optional()
     .trim()
     .notEmpty()
-    .withMessage("Address cannot be empty"),
+    .withMessage("Role cannot be empty")
+    .bail()
+    .matches(/^[a-z][a-z0-9_]*$/)
+    .withMessage("Invalid role format")
+    .bail()
+    .custom(async (value, { req }) => {
+      const selectedRole = await Role.findOne({
+        slug: value,
+        isActive: true,
+      });
+
+      if (!selectedRole) {
+        throw new Error("Role not found or inactive");
+      }
+
+      req.body.role = selectedRole;
+
+      return true;
+    }),
 ];
 
 // =========================
