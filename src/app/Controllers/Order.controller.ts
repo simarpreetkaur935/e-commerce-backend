@@ -9,10 +9,6 @@ import Address from "../Model/Address.model";
 import createSellerOrders from "../../services/order/createSellerOrders";
 import SellerOrder from "../Model/SellerOrder.model";
 
-// =========================
-// HELPER: CREATE ERROR
-// =========================
-
 const createError = (message: string, statusCode: number) =>
   Object.assign(new Error(message), { statusCode });
 
@@ -24,41 +20,32 @@ export const createOrder = async (req: Request, res: Response) => {
   const session = await mongoose.startSession();
 
   try {
-    const userId = (req as Request & { user?: { id: string } }).user?.id;
-
-    if (!userId) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
-      });
-    }
-
+    const userId = req.user!.id;
     const { addressId, paymentMethod } = req.body;
-
-    const allowedPaymentMethods = [
-      "cod",
-      "credit_card",
-      "debit_card",
-      "net_banking",
-      "upi",
-    ];
-
-    if (!allowedPaymentMethods.includes(paymentMethod)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid payment method",
-      });
-    }
 
     let createdOrder: any;
 
     await session.withTransaction(async () => {
-      const shippingAddress = await Address.find({ _id: addressId });
-      console.log(shippingAddress);
+      // =========================
+      // VERIFY SHIPPING ADDRESS
+      // =========================
 
-      if (!shippingAddress) throw new Error("address is missing");
+      const shippingAddress = await Address.findOne({
+        _id: addressId,
+        user: userId,
+      }).session(session);
+
+      if (!shippingAddress) {
+        throw createError("Shipping address not found", 404);
+      }
+
+      // =========================
       // GET CART
-      const cartItems = await Cart.find({ user: userId })
+      // =========================
+
+      const cartItems = await Cart.find({
+        user: userId,
+      })
         .populate("product")
         .session(session);
 
@@ -66,20 +53,32 @@ export const createOrder = async (req: Request, res: Response) => {
         throw createError("Your cart is empty", 400);
       }
 
-      // VALIDATE PRODUCTS AND QUANTITIES
-      for (const cartItem of cartItems) {
-        const product: any = cartItem.product;
+      // // =========================
+      // // VALIDATE PRODUCTS
+      // // =========================
 
-        if (!product || !product.isActive) {
-          throw createError("A product in your cart is unavailable", 400);
-        }
+      // const invalidProduct = cartItems.find((cartItem: any) => {
+      //   const product = cartItem.product;
 
-        if (!Number.isInteger(cartItem.quantity) || cartItem.quantity < 1) {
-          throw createError("Invalid product quantity", 400);
-        }
-      }
+      //   return (
+      //     !product ||
+      //     !product.isActive ||
+      //     !Number.isInteger(cartItem.quantity) ||
+      //     cartItem.quantity < 1
+      //   );
+      // });
 
+      // if (invalidProduct) {
+      //   throw createError(
+      //     "A product in your cart is unavailable or has an invalid quantity",
+      //     400,
+      //   );
+      // }
+
+      // =========================
       // CALCULATE ORDER PRICE
+      // =========================
+
       const calculationPaymentMethod =
         paymentMethod === "cod" ? "cod" : "stripe";
 
@@ -91,33 +90,26 @@ export const createOrder = async (req: Request, res: Response) => {
         calculationPaymentMethod,
       );
 
-      const orderItems = [];
+      // =========================
+      // PREPARE ORDER ITEMS AND STOCK QUANTITIES
+      // =========================
 
-      // CHECK STOCK AND DECREASE IT
-      for (const cartItem of cartItems) {
-        const product: any = cartItem.product;
+      const orderItems: any[] = [];
+
+      const productQuantities = new Map<
+        string,
+        {
+          productId: mongoose.Types.ObjectId;
+          quantity: number;
+        }
+      >();
+
+      cartItems.forEach((cartItem: any) => {
+        const product = cartItem.product;
         const quantity = cartItem.quantity;
 
-        const updatedProduct = await Product.findOneAndUpdate(
-          {
-            _id: product._id,
-            isActive: true,
-            stock: { $gte: quantity },
-          },
-          {
-            $inc: { stock: -quantity },
-          },
-          {
-            new: true,
-            session,
-          },
-        );
+        // CHECK DISCOUNT PRICE
 
-        if (!updatedProduct) {
-          throw createError(`Insufficient stock for ${product.name}`, 400);
-        }
-
-        // USE DISCOUNT PRICE ONLY IF VALID
         const hasValidDiscount =
           product.discountPrice != null &&
           Number.isFinite(product.discountPrice) &&
@@ -126,7 +118,7 @@ export const createOrder = async (req: Request, res: Response) => {
 
         const price = hasValidDiscount ? product.discountPrice : product.price;
 
-        const total = price * quantity;
+        // PREPARE ORDER ITEM
 
         orderItems.push({
           product: product._id,
@@ -134,11 +126,61 @@ export const createOrder = async (req: Request, res: Response) => {
           image: product.images?.[0],
           quantity,
           price,
-          total,
+          total: price * quantity,
         });
+
+        // PREPARE STOCK QUANTITIES
+
+        const productId = product._id.toString();
+
+        const existingProduct = productQuantities.get(productId);
+
+        productQuantities.set(productId, {
+          productId: product._id,
+          quantity: (existingProduct?.quantity ?? 0) + quantity,
+        });
+      });
+
+      // =========================
+      // CREATE STOCK OPERATIONS
+      // =========================
+
+      const stockOperations = Array.from(productQuantities.values()).map(
+        ({ productId, quantity }) => ({
+          updateOne: {
+            filter: {
+              _id: productId,
+              isActive: true,
+              stock: { $gte: quantity },
+            },
+            update: {
+              $inc: {
+                stock: -quantity,
+              },
+            },
+          },
+        }),
+      );
+
+      // =========================
+      // DECREASE STOCK USING BULKWRITE
+      // =========================
+
+      const stockResult = await Product.bulkWrite(stockOperations as any, {
+        session,
+      });
+
+      if (stockResult.matchedCount !== stockOperations.length) {
+        throw createError(
+          "Insufficient stock or a product is unavailable",
+          400,
+        );
       }
 
+      // =========================
       // CREATE ORDER
+      // =========================
+
       const orders = await Order.create(
         [
           {
@@ -160,15 +202,23 @@ export const createOrder = async (req: Request, res: Response) => {
       );
 
       createdOrder = orders[0];
-      // CREATE SELLER ORDERS ONLY FOR CONFIRMED ORDERS
+
+      // =========================
+      // CREATE SELLER ORDERS
+      // =========================
+
       if (createdOrder.orderStatus === "confirmed") {
         await createSellerOrders(createdOrder._id, session);
       }
 
-      // CLEAR CART
+      // =========================
       // CLEAR CART ONLY FOR COD
+      // =========================
+
       if (paymentMethod === "cod") {
-        await Cart.deleteMany({ user: userId }).session(session);
+        await Cart.deleteMany({
+          user: userId,
+        }).session(session);
       }
     });
 
@@ -195,14 +245,7 @@ export const createOrder = async (req: Request, res: Response) => {
 
 export const getMyOrders = async (req: Request, res: Response) => {
   try {
-    const userId = (req as Request & { user?: { id: string } }).user?.id;
-
-    if (!userId) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
-      });
-    }
+    const userId = req.user!.id;
 
     const orders = await Order.find({ user: userId }).sort({
       createdAt: -1,
@@ -230,14 +273,7 @@ export const getOrderById = async (req: Request, res: Response) => {
   try {
     const { orderId } = req.params;
 
-    const userId = (req as Request & { user?: { id: string } }).user?.id;
-
-    if (!userId) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
-      });
-    }
+    const userId = req.user!.id;
 
     if (!mongoose.isValidObjectId(orderId)) {
       return res.status(400).json({
@@ -281,20 +317,20 @@ export const getOrderById = async (req: Request, res: Response) => {
 // CANCEL ORDER
 // =========================
 
+// =========================
+// CANCEL ORDER
+// =========================
+
 export const cancelOrder = async (req: Request, res: Response) => {
   const session = await mongoose.startSession();
 
   try {
     const { orderId } = req.params;
+    const userId = req.user!.id;
 
-    const userId = (req as Request & { user?: { id: string } }).user?.id;
-
-    if (!userId) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
-      });
-    }
+    // =========================
+    // VALIDATE ORDER ID
+    // =========================
 
     if (!mongoose.isValidObjectId(orderId)) {
       return res.status(400).json({
@@ -306,7 +342,10 @@ export const cancelOrder = async (req: Request, res: Response) => {
     let cancelledOrder: any;
 
     await session.withTransaction(async () => {
-      // CANCEL AN ELIGIBLE ORDER ONLY ONCE
+      // =========================
+      // CANCEL ELIGIBLE ORDER
+      // =========================
+
       cancelledOrder = await Order.findOneAndUpdate(
         {
           _id: orderId,
@@ -341,25 +380,74 @@ export const cancelOrder = async (req: Request, res: Response) => {
         throw createError("This order cannot be cancelled", 400);
       }
 
-      // RESTORE THE PURCHASED QUANTITY
-      for (const item of cancelledOrder.items) {
-        const result = await Product.updateOne(
-          { _id: item.product },
-          { $inc: { stock: item.quantity } },
-          { session },
-        );
+      // =========================
+      // AGGREGATE PRODUCT QUANTITIES
+      // =========================
 
-        if (result.matchedCount !== 1) {
-          throw createError(`Product ${item.name} was not found`, 400);
-        }
+      const productQuantities: Map<string, number> =
+        cancelledOrder.items.reduce((acc: Map<string, number>, item: any) => {
+          const productId = item.product.toString();
+
+          acc.set(productId, (acc.get(productId) ?? 0) + item.quantity);
+
+          return acc;
+        }, new Map<string, number>());
+
+      // =========================
+      // PREPARE STOCK OPERATIONS
+      // =========================
+
+      const stockOperations = Array.from(productQuantities.entries()).map(
+        ([productId, quantity]) => ({
+          updateOne: {
+            filter: {
+              _id: new mongoose.Types.ObjectId(productId),
+            },
+            update: {
+              $inc: {
+                stock: quantity,
+              },
+            },
+          },
+        }),
+      );
+
+      // =========================
+      // RESTORE PRODUCT STOCK
+      // =========================
+
+      const stockResult = await Product.bulkWrite(stockOperations as any, {
+        session,
+      });
+
+      if (stockResult.matchedCount !== stockOperations.length) {
+        throw createError(
+          "One or more products could not be found while restoring stock",
+          400,
+        );
       }
+
+      // =========================
+      // UPDATE SELLER ORDERS
+      // =========================
+
+      await SellerOrder.updateMany(
+        {
+          order: cancelledOrder._id,
+        },
+        {
+          $set: {
+            status: "CANCELLED",
+          },
+        },
+        { session },
+      );
     });
-    //cancel
-    await SellerOrder.updateMany(
-      { order: cancelledOrder._id },
-      { $set: { status: "CANCELLED" } },
-      { session },
-    );
+
+    // =========================
+    // SUCCESS RESPONSE
+    // =========================
+
     return res.status(200).json({
       success: true,
       message: "Order cancelled and stock restored successfully",
@@ -386,15 +474,11 @@ export const returnOrder = async (req: Request, res: Response) => {
 
   try {
     const { orderId } = req.params;
+    const userId = req.user!.id;
 
-    const userId = (req as Request & { user?: { id: string } }).user?.id;
-
-    if (!userId) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
-      });
-    }
+    // =========================
+    // VALIDATE ORDER ID
+    // =========================
 
     if (!mongoose.isValidObjectId(orderId)) {
       return res.status(400).json({
@@ -406,7 +490,10 @@ export const returnOrder = async (req: Request, res: Response) => {
     let returnedOrder: any;
 
     await session.withTransaction(async () => {
-      // ONLY DELIVERED ORDERS CAN BE RETURNED
+      // =========================
+      // VERIFY AND UPDATE ORDER
+      // =========================
+
       returnedOrder = await Order.findOneAndUpdate(
         {
           _id: orderId,
@@ -442,25 +529,81 @@ export const returnOrder = async (req: Request, res: Response) => {
         );
       }
 
-      // RESTORE THE PURCHASED QUANTITY
-      for (const item of returnedOrder.items) {
-        const result = await Product.updateOne(
-          { _id: item.product },
-          { $inc: { stock: item.quantity } },
-          { session },
-        );
+      // =========================
+      // AGGREGATE PRODUCT QUANTITIES
+      // =========================
 
-        if (result.matchedCount !== 1) {
-          throw createError(`Product ${item.name} was not found`, 400);
-        }
+      const productQuantities: Map<string, number> = returnedOrder.items.reduce(
+        (
+          acc: Map<string, number>,
+          item: {
+            product: mongoose.Types.ObjectId;
+            quantity: number;
+          },
+        ) => {
+          const productId = item.product.toString();
+
+          acc.set(productId, (acc.get(productId) ?? 0) + item.quantity);
+
+          return acc;
+        },
+        new Map<string, number>(),
+      );
+
+      // =========================
+      // PREPARE STOCK OPERATIONS
+      // =========================
+
+      const stockOperations = Array.from(productQuantities.entries()).map(
+        ([productId, quantity]) => ({
+          updateOne: {
+            filter: {
+              _id: new mongoose.Types.ObjectId(productId),
+            },
+            update: {
+              $inc: {
+                stock: quantity,
+              },
+            },
+          },
+        }),
+      );
+
+      // =========================
+      // RESTORE STOCK USING BULKWRITE
+      // =========================
+
+      const stockResult = await Product.bulkWrite(stockOperations as any, {
+        session,
+      });
+
+      if (stockResult.matchedCount !== stockOperations.length) {
+        throw createError(
+          "One or more products could not be found while restoring stock",
+          400,
+        );
       }
+
+      // =========================
+      // UPDATE SELLER ORDERS
+      // =========================
+
+      await SellerOrder.updateMany(
+        {
+          order: returnedOrder._id,
+        },
+        {
+          $set: {
+            status: "RETURNED",
+          },
+        },
+        { session },
+      );
     });
-    //seller order return
-    await SellerOrder.updateMany(
-      { order: returnedOrder._id },
-      { $set: { status: "RETURNED" } },
-      { session },
-    );
+
+    // =========================
+    // SUCCESS RESPONSE
+    // =========================
 
     return res.status(200).json({
       success: true,

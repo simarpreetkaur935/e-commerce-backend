@@ -354,18 +354,7 @@ export const updateMyProfile = async (req: Request, res: Response) => {
 
 export const changePassword = async (req: Request, res: Response) => {
   try {
-    const userId = (
-      req as Request & {
-        user?: { id: string };
-      }
-    ).user?.id;
-
-    if (!userId) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
-      });
-    }
+    const userId = req.user!.id;
 
     const { currentPassword, newPassword, confirmPassword } = req.body;
 
@@ -426,18 +415,7 @@ export const changePassword = async (req: Request, res: Response) => {
 
 export const deleteMyAccount = async (req: Request, res: Response) => {
   try {
-    const userId = (
-      req as Request & {
-        user?: { id: string };
-      }
-    ).user?.id;
-
-    if (!userId) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
-      });
-    }
+    const userId = req.user!.id;
 
     const user = await User.findById(userId);
 
@@ -466,6 +444,51 @@ export const deleteMyAccount = async (req: Request, res: Response) => {
     return res.status(500).json({
       success: false,
       message: "Server error",
+    });
+  }
+};
+//del user
+export const deleteUser = async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+
+    // 1. Find the user and mark as deleted
+    const user = await User.findOneAndUpdate(
+      {
+        _id: id,
+        deletedAt: null,
+      },
+      {
+        $set: {
+          deletedAt: new Date(),
+        },
+      },
+      {
+        new: true,
+        runValidators: true,
+      },
+    );
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    // 2. Deactivate the user's team relationship
+    await Team.updateMany({ child_id: id }, { $set: { status: "INACTIVE" } });
+
+    return res.status(200).json({
+      success: true,
+      message: "User deleted successfully",
+    });
+  } catch (error: any) {
+    console.error("Delete User Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to delete user",
     });
   }
 };

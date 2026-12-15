@@ -422,6 +422,20 @@ export const changePasswordValidations = [
       return true;
     }),
 ];
+//del user
+// =========================
+// DELETE USER VALIDATIONS
+// =========================
+
+export const deleteUserValidations = [
+  param("id")
+    .trim()
+    .notEmpty()
+    .withMessage("User ID is required")
+    .bail()
+    .isMongoId()
+    .withMessage("Invalid user ID"),
+];
 //for category controller
 
 // =========================
@@ -1237,17 +1251,30 @@ export const verifyOtpValidations = [
     .withMessage("OTP must contain only numbers"),
 ];
 
-//order validation
-
 // =========================
-// CREATE ORDER VALIDATION
+// CREATE ORDER VALIDATIONS
 // =========================
 
 export const createOrderValidations = [
-  body("addressId").notEmpty().withMessage("Address id is missing"),
+  // VALIDATE ADDRESS ID
+
+  body("addressId")
+    .notEmpty()
+    .withMessage("Address ID is required")
+    .bail()
+    .isMongoId()
+    .withMessage("Invalid address ID"),
+
+  // VALIDATE PAYMENT METHOD
+
   body("paymentMethod")
     .notEmpty()
     .withMessage("Payment method is required")
+    .bail()
+    .isString()
+    .withMessage("Payment method must be a string")
+    .bail()
+    .trim()
     .isIn(["cod", "credit_card", "debit_card", "net_banking", "upi"])
     .withMessage("Invalid payment method"),
 ];

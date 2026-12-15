@@ -1,7 +1,4 @@
-import mongoose, {
-  Schema,
-  Document,
-} from "mongoose";
+import mongoose, { Schema, Document } from "mongoose";
 
 export interface IUser extends Document {
   name: string;
@@ -30,6 +27,7 @@ export interface IUser extends Document {
 
   isVerified: boolean;
   isActive: boolean;
+  deletedAt?: Date | null;
 }
 
 const userSchema = new Schema<IUser>(
@@ -92,11 +90,6 @@ const userSchema = new Schema<IUser>(
         type: String,
         trim: true,
       },
-
-      deletedAt: {
-        type: Date,
-        default: null,
-      },
     },
 
     location: {
@@ -138,15 +131,16 @@ const userSchema = new Schema<IUser>(
       type: Boolean,
       default: true,
     },
+    deletedAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,
-  }
+  },
 );
 
-const Auth = mongoose.model<IUser>(
-  "User",
-  userSchema
-);
+const Auth = mongoose.model<IUser>("User", userSchema);
 
 export default Auth;
