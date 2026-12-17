@@ -717,41 +717,41 @@ export const cancelOrder = async (req: Request, res: Response) => {
 
 // =========================
 // GET ALL SELLER ORDERS
-// =========================
+// // =========================
 
-export const getAllSellerOrders = async (
-  sellerId: string,
-  skip: number,
-  limit: number,
-) => {
-  // BUILD QUERY
-  const query = { seller: sellerId };
+// export const getAllSellerOrders = async (
+//   sellerId: string,
+//   skip: number,
+//   limit: number,
+// ) => {
+//   // BUILD QUERY
+//   const query = { seller: sellerId };
 
-  // FETCH SELLER ORDERS
-  const [sellerOrders, totalOrders] = await Promise.all([
-    SellerOrder.find(query)
-      .populate("product", "name images sku price")
-      .populate({
-        path: "order",
-        select:
-          "user items addressId paymentMethod paymentStatus orderStatus createdAt",
-        populate: {
-          path: "user",
-          select: "name email phone",
-        },
-      })
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit),
+//   // FETCH SELLER ORDERS
+//   const [sellerOrders, totalOrders] = await Promise.all([
+//     SellerOrder.find(query)
+//       .populate("product", "name images sku price")
+//       .populate({
+//         path: "order",
+//         select:
+//           "user items addressId paymentMethod paymentStatus orderStatus createdAt",
+//         populate: {
+//           path: "user",
+//           select: "name email phone",
+//         },
+//       })
+//       .sort({ createdAt: -1 })
+//       .skip(skip)
+//       .limit(limit),
 
-    SellerOrder.countDocuments(query),
-  ]);
+//     SellerOrder.countDocuments(query),
+//   ]);
 
-  return {
-    sellerOrders,
-    totalOrders,
-  };
-};
+//   return {
+//     sellerOrders,
+//     totalOrders,
+//   };
+// };
 
 // // =========================
 // // GET ALL PENDING SELLER ORDERS
@@ -837,87 +837,87 @@ export const getAllSellerOrders = async (
 //   }
 // };
 
-// =========================
-// GET PENDING SELLER ORDERS
-// =========================
+// // =========================
+// // GET PENDING SELLER ORDERS
+// // =========================
 
-export const getPendingSellerOrders = async (
-  sellerId: string,
-  skip: number,
-  limit: number,
-) => {
-  // BUILD QUERY
-  const query = {
-    seller: sellerId,
-    status: "PENDING",
-  };
+// export const getPendingSellerOrders = async (
+//   sellerId: string,
+//   skip: number,
+//   limit: number,
+// ) => {
+//   // BUILD QUERY
+//   const query = {
+//     seller: sellerId,
+//     status: "PENDING",
+//   };
 
-  // FETCH PENDING SELLER ORDERS
-  const [sellerOrders, totalOrders] = await Promise.all([
-    SellerOrder.find(query)
-      .populate("product", "name images sku price")
-      .populate({
-        path: "order",
-        select:
-          "user items addressId paymentMethod paymentStatus orderStatus createdAt",
-        populate: {
-          path: "user",
-          select: "name email phone",
-        },
-      })
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit),
+//   // FETCH PENDING SELLER ORDERS
+//   const [sellerOrders, totalOrders] = await Promise.all([
+//     SellerOrder.find(query)
+//       .populate("product", "name images sku price")
+//       .populate({
+//         path: "order",
+//         select:
+//           "user items addressId paymentMethod paymentStatus orderStatus createdAt",
+//         populate: {
+//           path: "user",
+//           select: "name email phone",
+//         },
+//       })
+//       .sort({ createdAt: -1 })
+//       .skip(skip)
+//       .limit(limit),
 
-    SellerOrder.countDocuments(query),
-  ]);
+//     SellerOrder.countDocuments(query),
+//   ]);
 
-  return {
-    sellerOrders,
-    totalOrders,
-  };
-};
+//   return {
+//     sellerOrders,
+//     totalOrders,
+//   };
+// };
 
-// =========================
-// GET SHIPPED SELLER ORDERS
-// =========================
+// // =========================
+// // GET SHIPPED SELLER ORDERS
+// // =========================
 
-export const getShippedSellerOrders = async (
-  sellerId: string,
-  skip: number,
-  limit: number,
-) => {
-  // BUILD QUERY
-  const query = {
-    seller: new mongoose.Types.ObjectId(sellerId),
-    status: "SHIPPED",
-  };
+// export const getShippedSellerOrders = async (
+//   sellerId: string,
+//   skip: number,
+//   limit: number,
+// ) => {
+//   // BUILD QUERY
+//   const query = {
+//     seller: new mongoose.Types.ObjectId(sellerId),
+//     status: "SHIPPED",
+//   };
 
-  // FETCH SHIPPED SELLER ORDERS
-  const [sellerOrders, totalOrders] = await Promise.all([
-    SellerOrder.find(query)
-      .populate("product", "name images sku price")
-      .populate({
-        path: "order",
-        select:
-          "user items addressId paymentMethod paymentStatus orderStatus createdAt",
-        populate: {
-          path: "user",
-          select: "name email phone",
-        },
-      })
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit),
+//   // FETCH SHIPPED SELLER ORDERS
+//   const [sellerOrders, totalOrders] = await Promise.all([
+//     SellerOrder.find(query)
+//       .populate("product", "name images sku price")
+//       .populate({
+//         path: "order",
+//         select:
+//           "user items addressId paymentMethod paymentStatus orderStatus createdAt",
+//         populate: {
+//           path: "user",
+//           select: "name email phone",
+//         },
+//       })
+//       .sort({ createdAt: -1 })
+//       .skip(skip)
+//       .limit(limit),
 
-    SellerOrder.countDocuments(query),
-  ]);
+//     SellerOrder.countDocuments(query),
+//   ]);
 
-  return {
-    sellerOrders,
-    totalOrders,
-  };
-};
+//   return {
+//     sellerOrders,
+//     totalOrders,
+//   };
+// };
 
 // // =========================
 // // GET ALL SHIPPED SELLER ORDERS
@@ -1032,6 +1032,167 @@ export const getShippedSellerOrders = async (
 //     });
 //   }
 // };
+
+export const getSellerOrders = (
+  sellerId: string,
+  status?: string,
+) => {
+  // Get available order statuses dynamically
+  const statusPath = Order.schema.path("orderStatus");
+
+  const statuses: string[] = Array.isArray(statusPath?.options.enum)
+    ? (statusPath.options.enum as string[])
+    : [];
+
+  // Build base query
+  const query: Record<string, any> = {
+    seller: sellerId,
+  };
+
+  // Apply status filter
+  if (status && statuses.includes(status)) {
+    query.status = status;
+  }
+
+  return query;
+};
+
+export const showSellerOrders = async (req: Request, res: Response) => {
+  try {
+    // 1. GET QUERY PARAMETERS
+    const requestedLimit = Number(req.query.limit) || 10;
+    const limit = Math.min(Math.max(requestedLimit, 1), 50);
+
+    const page = Math.max(Number(req.query.page) || 1, 1);
+    const skip = (page - 1) * limit;
+
+    const type =
+      typeof req.query.type === "string"
+        ? req.query.type.toLowerCase()
+        : "all";
+
+    const sellerId = req.user!.id;
+
+    // 2. RESULT MAP: SECTION QUERY CONDITIONS
+    const result: Record<string, Record<string, any>> = {
+      all: getSellerOrders(sellerId),
+    };
+
+    // 3. GET AVAILABLE STATUSES FROM ORDER MODEL
+    const statuses = Order.schema.path("orderStatus")?.options.enum;
+
+    const availableStatuses: string[] = Array.isArray(statuses)
+      ? statuses
+      : [];
+
+    // 4. INVOKE HELPER FOR EACH STATUS
+    availableStatuses.forEach((status) => {
+      result[status] = getSellerOrders(sellerId, status);
+    });
+
+    // 5. VALIDATE TYPE
+    if (!result[type]) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid seller order type",
+        allowedTypes: Object.keys(result),
+      });
+    }
+
+    // 6. APPLY SECTION QUERY
+    const finalQuery = result[type];
+
+    // 7. COUNT MATCHING SELLER ORDERS
+    const totalOrders = await SellerOrder.countDocuments(finalQuery);
+
+    // 8. FETCH SELLER ORDERS ONCE
+    const sellerOrders = await SellerOrder.find(finalQuery)
+      .populate("product", "name images sku price")
+      .populate({
+        path: "order",
+        select:
+          "user items addressId paymentMethod paymentStatus orderStatus createdAt",
+        populate: {
+          path: "user",
+          select: "name email phone",
+        },
+      })
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .exec();
+
+    // 9. CONVERT SELLER ORDERS
+    const orders = sellerOrders.map((sellerOrder: any) => {
+      const order = sellerOrder.order;
+
+      const orderItem = order?.items?.find(
+        (item: any) =>
+          String(item.product?._id ?? item.product) ===
+          String(sellerOrder.product?._id),
+      );
+
+      // Check individual seller order status
+      const isTrackingAvailable =
+        sellerOrder.status === "shipped";
+
+      const trackingEvents = isTrackingAvailable
+        ? sellerOrder.trackingEvents ?? []
+        : [];
+
+      const latestEvent =
+        trackingEvents.length > 0
+          ? trackingEvents[trackingEvents.length - 1]
+          : null;
+
+      return {
+        sellerOrderId: sellerOrder._id,
+        orderId: order?._id,
+        product: sellerOrder.product,
+        quantity: orderItem?.quantity ?? 0,
+        price: orderItem?.price ?? 0,
+        total: orderItem?.total ?? 0,
+        customer: order?.user ?? null,
+        paymentMethod: order?.paymentMethod ?? null,
+        paymentStatus: order?.paymentStatus ?? null,
+        orderStatus: order?.orderStatus ?? null,
+        status: sellerOrder.status,
+
+        ...(isTrackingAvailable && {
+          courierName: sellerOrder.courierName ?? null,
+          trackingNumber: sellerOrder.trackingNumber ?? null,
+          currentLocation: latestEvent?.location ?? null,
+          trackingEvents,
+        }),
+
+        createdAt: sellerOrder.createdAt,
+      };
+    });
+
+    // 10. SEND RESPONSE
+    return res.status(200).json({
+      success: true,
+      message: "Seller orders fetched successfully",
+      type,
+      count: totalOrders,
+      orders,
+      pagination: {
+        currentPage: page,
+        totalOrders,
+        totalPages: Math.ceil(totalOrders / limit),
+        limit,
+      },
+    });
+  } catch (error) {
+    console.error("Show Seller Orders Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to get seller orders",
+    });
+  }
+};
+
 // =========================
 // RETURN ORDER
 // =========================
