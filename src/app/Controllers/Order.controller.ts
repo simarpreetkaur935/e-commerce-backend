@@ -1033,10 +1033,7 @@ export const cancelOrder = async (req: Request, res: Response) => {
 //   }
 // };
 
-export const getSellerOrders = (
-  sellerId: string,
-  status?: string,
-) => {
+export const getOrders = (sellerId: string, status?: string) => {
   // Get available order statuses dynamically
   const statusPath = Order.schema.path("orderStatus");
 
@@ -1067,9 +1064,7 @@ export const showSellerOrders = async (req: Request, res: Response) => {
     const skip = (page - 1) * limit;
 
     const type =
-      typeof req.query.type === "string"
-        ? req.query.type.toLowerCase()
-        : "all";
+      typeof req.query.type === "string" ? req.query.type.toLowerCase() : "all";
 
     const sellerId = req.user!.id;
 
@@ -1081,9 +1076,7 @@ export const showSellerOrders = async (req: Request, res: Response) => {
     // 3. GET AVAILABLE STATUSES FROM ORDER MODEL
     const statuses = Order.schema.path("orderStatus")?.options.enum;
 
-    const availableStatuses: string[] = Array.isArray(statuses)
-      ? statuses
-      : [];
+    const availableStatuses: string[] = Array.isArray(statuses) ? statuses : [];
 
     // 4. INVOKE HELPER FOR EACH STATUS
     availableStatuses.forEach((status) => {
@@ -1133,11 +1126,10 @@ export const showSellerOrders = async (req: Request, res: Response) => {
       );
 
       // Check individual seller order status
-      const isTrackingAvailable =
-        sellerOrder.status === "shipped";
+      const isTrackingAvailable = sellerOrder.status === "shipped";
 
       const trackingEvents = isTrackingAvailable
-        ? sellerOrder.trackingEvents ?? []
+        ? (sellerOrder.trackingEvents ?? [])
         : [];
 
       const latestEvent =
