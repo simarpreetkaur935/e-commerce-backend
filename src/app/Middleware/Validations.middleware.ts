@@ -1283,6 +1283,23 @@ export const createOrderValidations = [
 // GET ORDER BY ID VALIDATION
 // =========================
 
+export const showSellerValidations = [
+  query("type")
+    .optional()
+    .isString()
+    .bail()
+    .isIn(["all", "pending", "shipped"])
+    .withMessage("Type must be all, pending, or shipped"),
+  query("page")
+    .optional()
+    .isInt({ min: 1 })
+    .withMessage("Page must be a positive integer"),
+  query("limit")
+    .optional()
+    .isInt({ min: 1, max: 50 })
+    .withMessage("Limit must be between 1 and 50"),
+];
+
 export const getOrderByIdValidations = [
   param("orderId")
     .notEmpty()

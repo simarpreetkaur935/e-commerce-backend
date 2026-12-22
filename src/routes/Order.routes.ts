@@ -5,12 +5,14 @@ import {
   getMyOrders,
   getOrderById,
   cancelOrder,
+  showSeller,
 } from "../app/Controllers/Order.controller";
 
 import {
   createOrderValidations,
   getOrderByIdValidations,
   cancelOrderValidations,
+  showSellerValidations,
 } from "../app/Middleware/Validations.middleware";
 
 import { protect } from "../app/Middleware/Auth.middleware";
@@ -40,6 +42,8 @@ router.get(
   protect,
   getMyOrders
 );
+
+router.get("/seller", protect, showSellerValidations, ErrorsCheck, showSeller);
 
 // =========================
 // GET ORDER BY ID
