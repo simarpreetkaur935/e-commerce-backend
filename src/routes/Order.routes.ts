@@ -5,6 +5,7 @@ import {
   getMyOrders,
   getOrderById,
   cancelOrder,
+  handleReturnOrder,
   showSeller,
 } from "../app/Controllers/Order.controller";
 
@@ -12,6 +13,7 @@ import {
   createOrderValidations,
   getOrderByIdValidations,
   cancelOrderValidations,
+  handleReturnOrderValidations,
   showSellerValidations,
 } from "../app/Middleware/Validations.middleware";
 
@@ -67,6 +69,14 @@ router.patch(
   cancelOrderValidations,
   ErrorsCheck,
   cancelOrder
+);
+
+router.patch(
+  "/:sellerOrderId/return",
+  protect,
+  handleReturnOrderValidations,
+  ErrorsCheck,
+  handleReturnOrder,
 );
 
 export default router;

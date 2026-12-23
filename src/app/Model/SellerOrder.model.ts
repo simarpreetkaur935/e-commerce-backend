@@ -43,6 +43,7 @@ export interface IReturnRequest {
   reason?: string;
   description?: string;
   images: string[];
+  quantity?: number;
 
   requestedAt?: Date;
 
@@ -53,6 +54,7 @@ export interface IReturnRequest {
   pickupScheduledAt?: Date;
   receivedAt?: Date;
   refundedAt?: Date;
+  refundReference?: string;
 
   stockRestored: boolean;
 }
@@ -70,6 +72,9 @@ export interface ISellerOrder extends Document {
   trackingEvents: ITrackingEvent[];
 
   returnRequest: IReturnRequest;
+
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 // =========================
@@ -144,6 +149,15 @@ const returnRequestSchema = new Schema<IReturnRequest>(
       default: [],
     },
 
+    quantity: {
+      type: Number,
+      min: 1,
+      validate: {
+        validator: Number.isSafeInteger,
+        message: "Return quantity must be a whole number",
+      },
+    },
+
     requestedAt: {
       type: Date,
     },
@@ -172,6 +186,11 @@ const returnRequestSchema = new Schema<IReturnRequest>(
 
     refundedAt: {
       type: Date,
+    },
+
+    refundReference: {
+      type: String,
+      trim: true,
     },
 
     // Prevent duplicate stock restoration

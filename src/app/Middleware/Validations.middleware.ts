@@ -1319,6 +1319,59 @@ export const cancelOrderValidations = [
     .isMongoId()
     .withMessage("Invalid order ID"),
 ];
+
+export const handleReturnOrderValidations = [
+  param("sellerOrderId").isMongoId().withMessage("Invalid seller order ID"),
+  body("action")
+    .isString()
+    .withMessage("Invalid return action")
+    .bail()
+    .isIn(["REQUEST", "APPROVE", "REJECT", "RESTOCK"])
+    .withMessage("Invalid return action"),
+  body("reason")
+    .if(body("action").equals("REQUEST"))
+    .isString()
+    .withMessage("Return reason is required")
+    .bail()
+    .trim()
+    .notEmpty()
+    .withMessage("Return reason is required"),
+  body("description")
+    .if(body("action").equals("REQUEST"))
+    .optional()
+    .isString()
+    .withMessage("Description must be a string")
+    .bail()
+    .trim(),
+  body("images")
+    .if(body("action").equals("REQUEST"))
+    .optional()
+    .isArray()
+    .withMessage("Images must be an array"),
+  body("images.*")
+    .if(body("action").equals("REQUEST"))
+    .isString()
+    .withMessage("Each image must be a non-empty string")
+    .bail()
+    .trim()
+    .notEmpty()
+    .withMessage("Each image must be a non-empty string"),
+  body("quantity")
+    .if(body("action").equals("REQUEST"))
+    .custom((value: unknown) =>
+      typeof value === "number" && Number.isSafeInteger(value) && value > 0,
+    )
+    .withMessage("Return quantity must be a positive whole number"),
+  body("rejectionReason")
+    .if(body("action").equals("REJECT"))
+    .isString()
+    .withMessage("Rejection reason is required")
+    .bail()
+    .trim()
+    .notEmpty()
+    .withMessage("Rejection reason is required"),
+];
+
 //for subscription validation
 
 export const subscriptionValidation = [
