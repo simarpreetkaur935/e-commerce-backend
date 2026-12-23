@@ -9,6 +9,7 @@ import Subscription from "../Model/Subscription.model";
 import Review from "../Model/Review.model";
 import Order from "../Model/Order.model";
 import Payment from "../Model/Payment.model";
+import { RETURN_ORDER_ACTIONS } from "../../types/returnOrder.type";
 
 import Role from "../Model/Role.model";
 
@@ -1319,23 +1320,42 @@ export const cancelOrderValidations = [
     .isMongoId()
     .withMessage("Invalid order ID"),
 ];
+// =========================
+// HANDLE RETURN ORDER VALIDATIONS
+// =========================
 
 export const handleReturnOrderValidations = [
-  param("sellerOrderId").isMongoId().withMessage("Invalid seller order ID"),
-  body("action")
-    .isString()
-    .withMessage("Invalid return action")
+  // SELLER ORDER ID
+  param("sellerOrderId")
+    .notEmpty()
+    .withMessage("Seller order ID is required")
     .bail()
-    .isIn(["REQUEST", "APPROVE", "REJECT", "RESTOCK"])
+    .isMongoId()
+    .withMessage("Invalid seller order ID"),
+
+  // ACTION
+  body("action")
+    .notEmpty()
+    .withMessage("Return action is required")
+    .bail()
+    .isString()
+    .withMessage("Return action must be a string")
+    .bail()
+    .isIn([...RETURN_ORDER_ACTIONS])
     .withMessage("Invalid return action"),
+
+  // RETURN REASON
   body("reason")
     .if(body("action").equals("REQUEST"))
-    .isString()
+    .notEmpty()
     .withMessage("Return reason is required")
     .bail()
-    .trim()
-    .notEmpty()
-    .withMessage("Return reason is required"),
+    .isString()
+    .withMessage("Return reason must be a string")
+    .bail()
+    .trim(),
+
+  // DESCRIPTION
   body("description")
     .if(body("action").equals("REQUEST"))
     .optional()
@@ -1343,35 +1363,45 @@ export const handleReturnOrderValidations = [
     .withMessage("Description must be a string")
     .bail()
     .trim(),
+
+  // IMAGES
   body("images")
     .if(body("action").equals("REQUEST"))
     .optional()
     .isArray()
     .withMessage("Images must be an array"),
+
   body("images.*")
     .if(body("action").equals("REQUEST"))
     .isString()
-    .withMessage("Each image must be a non-empty string")
+    .withMessage("Each image must be a string")
     .bail()
     .trim()
     .notEmpty()
     .withMessage("Each image must be a non-empty string"),
+
+  // RETURN QUANTITY
   body("quantity")
     .if(body("action").equals("REQUEST"))
-    .custom((value: unknown) =>
-      typeof value === "number" && Number.isSafeInteger(value) && value > 0,
+    .custom(
+      (value: unknown) =>
+        typeof value === "number" &&
+        Number.isSafeInteger(value) &&
+        value > 0,
     )
     .withMessage("Return quantity must be a positive whole number"),
+
+  // REJECTION REASON
   body("rejectionReason")
     .if(body("action").equals("REJECT"))
-    .isString()
+    .notEmpty()
     .withMessage("Rejection reason is required")
     .bail()
-    .trim()
-    .notEmpty()
-    .withMessage("Rejection reason is required"),
+    .isString()
+    .withMessage("Rejection reason must be a string")
+    .bail()
+    .trim(),
 ];
-
 //for subscription validation
 
 export const subscriptionValidation = [
@@ -1592,3 +1622,4 @@ export const getPaymentSummaryValidations = [
     .isIn(["stripe", "cod"])
     .withMessage("Invalid payment method"),
 ];
+

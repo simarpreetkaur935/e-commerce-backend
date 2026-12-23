@@ -8,6 +8,7 @@ import calculateOrderPrice from "../../utils/calculateOrderPrice";
 import Address from "../Model/Address.model";
 import createSellerOrders from "../../services/order/createSellerOrders";
 import SellerOrder from "../Model/SellerOrder.model";
+import type { ReturnOrderInput } from "../../types/returnOrder.type";
 
 import { Types } from "mongoose";
 
@@ -591,273 +592,437 @@ export const showSeller = async (req: Request, res: Response) => {
     });
   }
 };
+//restoreProductStock
+export const restoreProductStock = async (
+  items: {
+    product: mongoose.Types.ObjectId;
+    quantity: number;
+  }[],
+  session: mongoose.ClientSession,
+) => {
+  const productQuantities = new Map<string, number>();
 
-type ReturnOrderInput =
-  | {
-      action: "REQUEST";
-      reason: string;
-      description?: string;
-      images?: string[];
-      quantity: number;
-    }
-  | { action: "APPROVE" }
-  | { action: "REJECT"; rejectionReason: string }
-  | { action: "RESTOCK" };
+  for (const item of items) {
+    const productId = item.product.toString();
+
+    productQuantities.set(
+      productId,
+      (productQuantities.get(productId) ?? 0) + item.quantity,
+    );
+  }
+
+  const operations = Array.from(productQuantities.entries()).map(
+    ([productId, quantity]) => ({
+      updateOne: {
+        filter: { _id: productId },
+        update: {
+          $inc: { stock: quantity },
+        },
+      },
+    }),
+  );
+
+  if (!operations.length) return;
+
+  const result = await Product.bulkWrite(operations, { session });
+
+  if (result.matchedCount !== operations.length) {
+    throw createError(
+      "Some products could not be found while restoring stock",
+      400,
+    );
+  }
+};
+//
+
 
 export const handleReturnOrder = async (
-  req: Request<{ sellerOrderId: string }, unknown, ReturnOrderInput>,
+  req: Request<
+    { sellerOrderId: string },
+    unknown,
+    ReturnOrderInput
+  >,
   res: Response,
 ) => {
+  const session = await mongoose.startSession();
+
   try {
-    const user = req.user;
-    const input = req.body;
+    const { sellerOrderId } = req.params;
+    const userId = req.user!.id;
+    const { action } = req.body;
 
-    if (!user || !mongoose.isObjectIdOrHexString(user.id)) {
-      throw createError("Unauthorized", 401);
-    }
+    let responseMessage = "";
 
-    const isRequest = input.action === "REQUEST";
-    if (user.role !== (isRequest ? "customer" : "seller")) {
-      throw createError(
-        "You are not authorized to perform this return action",
-        403,
-      );
-    }
-
-    const updatedSellerOrder = await SellerOrder.db.transaction(async (session) => {
-      const sellerOrder = await SellerOrder.findOne({
-        _id: req.params.sellerOrderId,
-        ...(!isRequest && { seller: user.id }),
-      }).session(session);
+    await session.withTransaction(async () => {
+      // 1. FIND SELLER ORDER
+      const sellerOrder = await SellerOrder.findById(
+        sellerOrderId,
+      ).session(session);
 
       if (!sellerOrder) {
         throw createError("Seller order not found", 404);
       }
 
-      const order = await Order.findOne({
-        _id: sellerOrder.order,
-        ...(isRequest && { user: user.id }),
-      })
-        .select("items orderStatus stockRestored")
-        .session(session);
+      const isAdmin = req.user?.role === "admin";
 
-      if (!order) {
-        throw createError("Order not found", 404);
-      }
+      const isSeller =
+        sellerOrder.seller.toString() === userId.toString();
 
-      const returnRequest = sellerOrder.returnRequest;
-      const isDelivered =
-        sellerOrder.status === "DELIVERED" &&
-        order.orderStatus === "delivered" &&
-        !order.stockRestored;
-      const purchasedQuantity = order.items.reduce(
-        (quantity, item) =>
-          item.product.equals(sellerOrder.product)
-            ? quantity + item.quantity
-            : quantity,
-        0,
-      );
-      const now = new Date();
+      // 2. DEFINE OPERATIONS
+      const operations: Record<
+        ReturnOrderInput["action"],
+        () => Promise<void>
+      > = {
+        // =========================
+        // REQUEST RETURN
+        // =========================
+        REQUEST: async () => {
+          const {
+            reason,
+            description,
+            images,
+            quantity,
+          } = req.body as Extract<
+            ReturnOrderInput,
+            { action: "REQUEST" }
+          >;
 
-      switch (input.action) {
-        case "REQUEST": {
-          if (
-            (returnRequest?.status ?? "NOT_REQUESTED") !== "NOT_REQUESTED" ||
-            returnRequest?.stockRestored
-          ) {
+          // VERIFY CUSTOMER OWNS PARENT ORDER
+          const order = await Order.findOne({
+            _id: sellerOrder.order,
+            user: userId,
+          }).session(session);
+
+          if (!order) {
             throw createError(
-              "A return request already exists for this seller order",
-              409,
+              "Order not found or access denied",
+              404,
             );
           }
-          if (!isDelivered) {
-            throw createError("Only delivered orders can be returned", 400);
-          }
-          if (
-            !Number.isSafeInteger(purchasedQuantity) ||
-            input.quantity > purchasedQuantity
-          ) {
+
+          // CHECK DELIVERY STATUS
+          if (sellerOrder.status !== "DELIVERED") {
             throw createError(
-              "Return quantity exceeds the purchased quantity",
+              "Return can only be requested for delivered products",
               400,
             );
           }
 
-          sellerOrder.returnRequest = {
-            status: "REQUESTED",
-            reason: input.reason,
-            description: input.description,
-            images: input.images ?? [],
-            quantity: input.quantity,
-            requestedAt: now,
-            stockRestored: false,
-          };
-          break;
-        }
-        case "APPROVE":
-        case "REJECT": {
-          if (returnRequest?.status !== "REQUESTED") {
+          // CHECK EXISTING RETURN REQUEST
+          if (
+            sellerOrder.returnRequest.status === "REQUESTED" ||
+            sellerOrder.returnRequest.status === "APPROVED" ||
+            sellerOrder.returnRequest.stockRestored
+          ) {
             throw createError(
-              "Only pending return requests can be reviewed",
-              409,
+              "A return request already exists for this product",
+              400,
             );
           }
-          if (!isDelivered) {
-            throw createError("Only delivered orders can be returned", 400);
+
+          // FIND PRODUCT IN PARENT ORDER
+          const orderItem = order.items.find(
+            (item) =>
+              item.product.toString() ===
+              sellerOrder.product.toString(),
+          );
+
+          if (!orderItem) {
+            throw createError(
+              "Product not found in order",
+              404,
+            );
           }
 
-          returnRequest.reviewedAt = now;
-          returnRequest.reviewedBy = new Types.ObjectId(user.id);
-          if (input.action === "REJECT") {
-            returnRequest.status = "REJECTED";
-            returnRequest.rejectionReason = input.rejectionReason;
-          } else {
-            returnRequest.status = "APPROVED";
+          // CHECK RETURN QUANTITY AGAINST ORDERED QUANTITY
+          if (quantity > orderItem.quantity) {
+            throw createError(
+              "Return quantity cannot exceed ordered quantity",
+              400,
+            );
           }
-          break;
-        }
-        case "RESTOCK": {
-          if (returnRequest?.status !== "APPROVED") {
-            throw createError("Only approved returns can be restocked", 409);
+
+          // SAVE RETURN REQUEST
+          sellerOrder.returnRequest = {
+            status: "REQUESTED",
+            reason,
+            description,
+            images: images ?? [],
+            quantity,
+            requestedAt: new Date(),
+            stockRestored: false,
+          };
+
+          await sellerOrder.save({ session });
+
+          responseMessage =
+            "Return request submitted successfully";
+        },
+
+        // =========================
+        // APPROVE RETURN
+        // =========================
+        APPROVE: async () => {
+          if (!isAdmin && !isSeller) {
+            throw createError(
+              "You are not authorized to approve this return",
+              403,
+            );
           }
+
+          if (
+            sellerOrder.returnRequest.status !== "REQUESTED"
+          ) {
+            throw createError(
+              "Only requested returns can be approved",
+              400,
+            );
+          }
+
+          sellerOrder.returnRequest.status = "APPROVED";
+          sellerOrder.returnRequest.reviewedAt = new Date();
+
+          sellerOrder.returnRequest.reviewedBy =
+            new mongoose.Types.ObjectId(userId.toString());
+
+          await sellerOrder.save({ session });
+
+          responseMessage =
+            "Return request approved successfully";
+        },
+
+        // =========================
+        // REJECT RETURN
+        // =========================
+        REJECT: async () => {
+          if (!isAdmin && !isSeller) {
+            throw createError(
+              "You are not authorized to reject this return",
+              403,
+            );
+          }
+
+          if (
+            sellerOrder.returnRequest.status !== "REQUESTED"
+          ) {
+            throw createError(
+              "Only requested returns can be rejected",
+              400,
+            );
+          }
+
+          const { rejectionReason } = req.body as Extract<
+            ReturnOrderInput,
+            { action: "REJECT" }
+          >;
+
+          sellerOrder.returnRequest.status = "REJECTED";
+          sellerOrder.returnRequest.rejectionReason =
+            rejectionReason;
+          sellerOrder.returnRequest.reviewedAt = new Date();
+
+          sellerOrder.returnRequest.reviewedBy =
+            new mongoose.Types.ObjectId(userId.toString());
+
+          await sellerOrder.save({ session });
+
+          responseMessage =
+            "Return request rejected successfully";
+        },
+
+        // =========================
+        // RESTOCK RETURNED PRODUCT
+        // =========================
+        RESTOCK: async () => {
+          if (!isAdmin && !isSeller) {
+            throw createError(
+              "You are not authorized to restock this return",
+              403,
+            );
+          }
+
+          const returnRequest = sellerOrder.returnRequest;
+
+          // CHECK APPROVAL
+          if (returnRequest.status !== "APPROVED") {
+            throw createError(
+              "Only approved returns can be restocked",
+              400,
+            );
+          }
+
+          // PREVENT DUPLICATE RESTOCK
           if (returnRequest.stockRestored) {
             throw createError(
               "Stock has already been restored for this return",
-              409,
+              400,
             );
           }
-          if (!isDelivered) {
-            throw createError("Only delivered orders can be returned", 400);
-          }
 
-          const quantity = returnRequest.quantity;
+          // CHECK RETURN QUANTITY
+          const returnQuantity = returnRequest.quantity;
+
           if (
-            quantity == null ||
-            !Number.isSafeInteger(quantity) ||
-            quantity < 1 ||
-            !Number.isSafeInteger(purchasedQuantity) ||
-            quantity > purchasedQuantity
+            returnQuantity === undefined ||
+            returnQuantity <= 0
           ) {
             throw createError(
-              "The return request has no valid quantity to restore",
-              409,
+              "Invalid return quantity",
+              400,
             );
           }
 
-          const stockResult = await Product.updateOne(
-            { _id: sellerOrder.product },
-            { $inc: { stock: quantity } },
-            { session },
-          );
-          if (stockResult.matchedCount !== 1) {
-            throw createError("Product not found while restoring stock", 404);
+          // CHECK PRODUCT RECEIVED
+          // receivedAt must be set when the seller receives the returned product.
+          if (!returnRequest.receivedAt) {
+            throw createError(
+              "Returned product has not been received yet",
+              400,
+            );
           }
 
-          returnRequest.receivedAt ??= now;
+          // FIND PARENT ORDER
+          const order = await Order.findById(
+            sellerOrder.order,
+          ).session(session);
+
+          if (!order) {
+            throw createError("Order not found", 404);
+          }
+
+          // FIND ORIGINAL ORDER ITEM
+          const orderItem = order.items.find(
+            (item) =>
+              item.product.toString() ===
+              sellerOrder.product.toString(),
+          );
+
+          if (!orderItem) {
+            throw createError(
+              "Product not found in order",
+              404,
+            );
+          }
+
+          // ENSURE RETURN QUANTITY DOES NOT EXCEED ORDERED QUANTITY
+          if (returnQuantity > orderItem.quantity) {
+            throw createError(
+              "Return quantity cannot exceed ordered quantity",
+              400,
+            );
+          }
+
+          // RESTORE PRODUCT STOCK
+          await restoreProductStock(
+            [
+              {
+                product: sellerOrder.product,
+                quantity: returnQuantity,
+              },
+            ],
+            session,
+          );
+
+          // MARK STOCK AS RESTORED
           returnRequest.stockRestored = true;
-          if (quantity === purchasedQuantity) {
+
+          // MARK SELLER ORDER RETURNED ONLY FOR FULL RETURN
+          if (returnQuantity === orderItem.quantity) {
             sellerOrder.status = "RETURNED";
           }
-          break;
-        }
-      }
 
-      return sellerOrder.save({ session });
+          await sellerOrder.save({ session });
+
+          responseMessage =
+            "Returned product stock restored successfully";
+        },
+
+        // =========================
+        // CANCEL COMPLETE ORDER
+        // =========================
+        CANCEL: async () => {
+          // CUSTOMER CAN CANCEL ONLY THEIR OWN ORDER
+          const cancelledOrder = await Order.findOneAndUpdate(
+            {
+              _id: sellerOrder.order,
+              user: userId,
+              orderStatus: {
+                $in: [
+                  "pending",
+                  "confirmed",
+                  "processing",
+                ],
+              },
+              stockRestored: false,
+            },
+            {
+              $set: {
+                orderStatus: "cancelled",
+                stockRestored: true,
+              },
+            },
+            {
+              new: true,
+              session,
+            },
+          );
+
+          if (!cancelledOrder) {
+            throw createError(
+              "Order cannot be cancelled or stock has already been restored",
+              400,
+            );
+          }
+
+          // RESTORE STOCK FOR ALL ORDER ITEMS
+          await restoreProductStock(
+            cancelledOrder.items.map((item) => ({
+              product: item.product,
+              quantity: item.quantity,
+            })),
+            session,
+          );
+
+          // CANCEL ALL RELATED SELLER ORDERS
+          await SellerOrder.updateMany(
+            {
+              order: cancelledOrder._id,
+            },
+            {
+              $set: {
+                status: "CANCELLED",
+              },
+            },
+            { session },
+          );
+
+          responseMessage =
+            "Order cancelled and stock restored successfully";
+        },
+      };
+
+      // 3. EXECUTE SELECTED OPERATION DYNAMICALLY
+      await operations[action]();
     });
 
     return res.status(200).json({
       success: true,
-      sellerOrderId: updatedSellerOrder._id,
-      status: updatedSellerOrder.status,
-      returnRequest: updatedSellerOrder.returnRequest,
+      message: responseMessage,
     });
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      "statusCode" in error &&
-      typeof error.statusCode === "number"
-    ) {
-      return res.status(error.statusCode).json({
-        success: false,
-        message: error.message,
-      });
-    }
+  } catch (error: unknown) {
+    const err = error as {
+      statusCode?: number;
+      message?: string;
+    };
 
     console.error("Handle Return Order Error:", error);
-    return res.status(500).json({
+
+    return res.status(err.statusCode || 500).json({
       success: false,
-      message: "Unable to process return",
+      message:
+        err.message || "Unable to process return order",
     });
-  }
-};
-
-//get seller return orders
-export const getSellerReturnOrders = async (req: Request, res: Response) => {
-  try {
-    const sellerId = req.user!.id;
-
-    // Fetch all return-related seller orders
-    const sellerOrders = await SellerOrder.find({
-      seller: sellerId,
-      "returnRequest.status": {
-        $in: ["REQUESTED", "APPROVED", "REJECTED"],
-      },
-    })
-      .populate("product", "name images price sku")
-      .populate({
-        path: "order",
-        select: "user orderStatus totalAmount createdAt",
-        populate: {
-          path: "user",
-          select: "name email phone",
-        },
-      })
-      .sort({ "returnRequest.requestedAt": -1 });
-
-    // 1. Return requests waiting for seller approval
-    const returnRequests = sellerOrders.filter(
-      (sellerOrder) => sellerOrder.returnRequest.status === "REQUESTED",
-    );
-
-    // 2. Approved returns still in progress
-    const acceptedReturns = sellerOrders.filter(
-      (sellerOrder) =>
-        sellerOrder.returnRequest.status === "APPROVED" &&
-        !sellerOrder.returnRequest.refundedAt,
-    );
-
-    // 3. Returns for which refund has been completed
-    const completedReturns = sellerOrders.filter(
-      (sellerOrder) =>
-        sellerOrder.returnRequest.status === "APPROVED" &&
-        !!sellerOrder.returnRequest.refundedAt,
-    );
-
-    // 4. Rejected return requests
-    const rejectedReturns = sellerOrders.filter(
-      (sellerOrder) => sellerOrder.returnRequest.status === "REJECTED",
-    );
-
-    return res.status(200).json({
-      success: true,
-      message: "Seller return information fetched successfully",
-
-      totalReturnRequests: returnRequests.length,
-      totalAcceptedReturns: acceptedReturns.length,
-      totalCompletedReturns: completedReturns.length,
-      totalRejectedReturns: rejectedReturns.length,
-
-      returnRequests,
-      acceptedReturns,
-      completedReturns,
-      rejectedReturns,
-    });
-  } catch (error: any) {
-    console.error("Get Seller Return Orders Error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Unable to fetch seller return information",
-    });
+  } finally {
+    await session.endSession();
   }
 };
